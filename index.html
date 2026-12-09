@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Earth on Fire — live fires seen from space</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{--bg:#0b0d12;--panel:rgba(14,17,24,.92);--line:#232838;--text:#e8ebf2;--dim:#8a93a8;--fire:#ff6a2b;--amber:#ffb547}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:'Space Grotesk',sans-serif}
+  #map{position:absolute;inset:0;background:#06070a}
+  header{position:absolute;top:12px;left:12px;right:12px;z-index:500;display:flex;gap:10px;flex-wrap:wrap;align-items:center;pointer-events:none}
+  header>*{pointer-events:auto}
+  .brand{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+  .brand h1{margin:0;font-size:18px;letter-spacing:.2px}
+  .brand h1 span{color:var(--fire)}
+  .brand p{margin:2px 0 0;font:12px 'IBM Plex Mono',monospace;color:var(--dim)}
+  .chips{display:flex;gap:6px;flex-wrap:wrap}
+  .chip{background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:999px;padding:7px 12px;font:13px 'Space Grotesk';cursor:pointer}
+  .chip:hover{border-color:var(--fire)}
+  .chip.on{background:var(--fire);border-color:var(--fire);color:#160800;font-weight:600}
+  #panel{position:absolute;left:12px;bottom:12px;z-index:500;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;width:min(340px,calc(100% - 24px))}
+  .big{font-size:34px;font-weight:700;line-height:1}
+  .big small{font-size:14px;font-weight:400;color:var(--dim)}
+  .row{display:flex;gap:16px;margin-top:10px;font:12px 'IBM Plex Mono',monospace;color:var(--dim)}
+  .row b{display:block;color:var(--text);font:600 16px 'Space Grotesk'}
+  .legend{margin-top:12px;font:11px 'IBM Plex Mono',monospace;color:var(--dim)}
+  .bar{height:8px;border-radius:4px;margin:4px 0;background:linear-gradient(90deg,#ffd25a,#ff8a2b,#ff3b1f,#ff1f6e)}
+  .lr{display:flex;justify-content:space-between}
+  .filters{display:flex;gap:6px;margin-top:12px}
+  .filters .chip{padding:5px 10px;font-size:12px}
+  #info{position:absolute;right:12px;bottom:12px;z-index:500;background:var(--panel);border:1px solid var(--fire);border-radius:14px;padding:12px 14px;width:min(290px,calc(100% - 24px));display:none;font-size:14px}
+  #info h3{margin:0 0 6px;font-size:16px;color:var(--fire)}
+  #info .m{font:12px 'IBM Plex Mono',monospace;color:var(--dim);line-height:1.7}
+  #info .m b{color:var(--text);font-weight:500}
+  #info button{position:absolute;top:8px;right:10px;background:none;border:0;color:var(--dim);font-size:18px;cursor:pointer}
+  #loading{position:absolute;inset:0;z-index:900;display:flex;align-items:center;justify-content:center;font:14px 'IBM Plex Mono',monospace;color:var(--dim);background:var(--bg)}
+  .leaflet-control-attribution{background:rgba(0,0,0,.6)!important;color:#888!important}
+  .leaflet-control-attribution a{color:#aaa!important}
+  @media(max-width:640px){#info{bottom:auto;top:120px}.big{font-size:28px}}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="loading">Loading fires seen by NASA satellites…</div>
+<header>
+  <div class="brand"><h1>Earth on <span>Fire</span></h1><p id="updated">—</p></div>
+  <div class="chips" id="presets"></div>
+</header>
+<div id="panel">
+  <div class="big" id="count">0 <small>fires in view</small></div>
+  <div class="row">
+    <div><b id="world">—</b>worldwide</div>
+    <div><b id="biggest">—</b>strongest here</div>
+    <div><b id="newest">—</b>latest here</div>
+  </div>
+  <div class="filters">
+    <button class="chip on" data-f="all">All</button>
+    <button class="chip" data-f="day">Daytime</button>
+    <button class="chip" data-f="night">Night</button>
+    <button class="chip" data-f="big">Big only</button>
+  </div>
+  <div class="legend">Fire strength (radiative power)<div class="bar"></div>
+    <div class="lr"><span>small · crop/grass</span><span>huge · forest/industrial</span></div>
+    Tap any dot for details. Each dot ≈ a 375 m patch seen burning in the last 24 h.</div>
+</div>
+<div id="info"><button onclick="info.style.display='none';sel=null;draw()">×</button><div id="infoBody"></div></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const PRESETS=[["World",[15,20],2],["India",[22,79],5],["Punjab crop burning",[30.6,75.5],7],["Kerala",[10.3,76.4],8],["Amazon",[-8,-60],5],["Central Africa",[-5,22],4],["SE Asia",[16,102],5],["Australia",[-22,134],4]];
+const map=L.map('map',{zoomControl:false,worldCopyJump:true,minZoom:2,preferCanvas:true}).setView([22,79],5);
+L.control.zoom({position:'topright'}).addTo(map);
+const E='https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/';
+L.tileLayer(E+'World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',{maxZoom:16,
+  attribution:'Fires: <a href="https://firms.modaps.eosdis.nasa.gov/">NASA FIRMS</a> (VIIRS) · Basemap © Esri, HERE, Garmin, © OpenStreetMap contributors'}).addTo(map);
+map.createPane('labels');map.getPane('labels').style.zIndex=450;map.getPane('labels').style.pointerEvents='none';
+L.tileLayer(E+'World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',{maxZoom:16,pane:'labels'}).addTo(map);
+
+let fires=[],filter='all',sel=null;
+const info=document.getElementById('info');
+const $=id=>document.getElementById(id);
+const fmt=n=>n.toLocaleString('en-IN');
+
+function color(frp){return frp<5?'#ffd25a':frp<20?'#ff8a2b':frp<100?'#ff3b1f':'#ff1f6e'}
+function tdate(t){const s=String(t);return new Date(Date.UTC(2000+ +s.slice(0,2),+s.slice(2,4)-1,+s.slice(4,6),+s.slice(6,8),+s.slice(8,10)))}
+function ago(d){const h=(Date.now()-d)/36e5;return h<1?Math.round(h*60)+' min ago':Math.round(h)+' h ago'}
+function pass(f){return filter==='all'||(filter==='day'&&!f[4])||(filter==='night'&&f[4])||(filter==='big'&&f[2]>=20)}
+
+// Canvas layer drawing all fire points
+const Fire=L.Layer.extend({
+  onAdd(m){this.c=L.DomUtil.create('canvas','leaflet-zoom-hide');m.getPanes().overlayPane.appendChild(this.c);m.on('moveend zoomend resize',draw)},
+});
+const layer=new Fire().addTo(map);
+function draw(){
+  const c=layer.c,s=map.getSize(),dpr=devicePixelRatio||1;
+  const tl=map.containerPointToLayerPoint([0,0]);L.DomUtil.setPosition(c,tl);
+  c.width=s.x*dpr;c.height=s.y*dpr;c.style.width=s.x+'px';c.style.height=s.y+'px';
+  const g=c.getContext('2d');g.scale(dpr,dpr);g.globalCompositeOperation=map.getZoom()>=6?'lighter':'source-over';
+  const z=map.getZoom(),b=map.getBounds().pad(.05);
+  const r0=z<4?1.2:z<6?1.8:z<8?2.6:z<10?4:6;
+  let n=0,big=null,newest=null;
+  const W=360*Math.round((b.getWest()+b.getEast())/720); // world copy offset
+  for(const f of fires){
+    if(!pass(f))continue;
+    const lon=f[1]+W;
+    if(f[0]<b.getSouth()||f[0]>b.getNorth()||lon<b.getWest()||lon>b.getEast())continue;
+    n++;if(!big||f[2]>big[2])big=f;if(!newest||f[3]>newest[3])newest=f;
+    const p=map.latLngToContainerPoint([f[0],lon]);
+    const r=r0*(1+Math.min(2,Math.log10(1+f[2])/1.2));
+    g.fillStyle=color(f[2]);g.globalAlpha=z<5?.6:.85;g.beginPath();g.arc(p.x,p.y,r,0,7);g.fill();
+    if(f[2]>=100&&z>=4){g.globalAlpha=.18;g.beginPath();g.arc(p.x,p.y,r*3,0,7);g.fill()}
+  }
+  if(sel){const p=map.latLngToContainerPoint([sel[0],sel[1]+W]);g.globalCompositeOperation='source-over';g.globalAlpha=1;g.strokeStyle='#fff';g.lineWidth=2;g.beginPath();g.arc(p.x,p.y,r0*3+6,0,7);g.stroke()}
+  $('count').innerHTML=fmt(n)+' <small>fires in view</small>';
+  $('biggest').textContent=big?Math.round(big[2])+' MW':'—';
+  $('newest').textContent=newest?ago(tdate(newest[3])):'—';
+  localStorage.setItem('fm-view',JSON.stringify([map.getCenter(),z]));
+}
+map.on('click',e=>{
+  const pt=map.latLngToContainerPoint(e.latlng);let best=null,bd=14*14;
+  const W=360*Math.round(e.latlng.lng/360);
+  for(const f of fires){if(!pass(f))continue;if(Math.abs(f[0]-e.latlng.lat)>3)continue;
+    const p=map.latLngToContainerPoint([f[0],f[1]+W]);const d=(p.x-pt.x)**2+(p.y-pt.y)**2;if(d<bd){bd=d;best=f}}
+  sel=best;draw();
+  if(!best){info.style.display='none';return}
+  const d=tdate(best[3]);
+  const size=best[2]<5?'Small fire — typical of crop-stubble or grass burning':best[2]<20?'Moderate fire':best[2]<100?'Large, intense fire':'Very large fire — forest blaze, gas flare or industrial heat';
+  $('infoBody').innerHTML=`<h3>🔥 ${size.split(' —')[0]}</h3><div class="m">${size.includes('—')?size.split('— ')[1]+'<br>':''}
+    Power: <b>${best[2]} MW</b><br>Seen: <b>${d.toLocaleString([], {dateStyle:'medium',timeStyle:'short'})}</b> (${ago(d)})<br>
+    ${best[4]?'Night-time pass':'Daytime pass'}<br>Location: <b>${best[0].toFixed(3)}, ${best[1].toFixed(3)}</b><br>
+    <a style="color:var(--amber)" target="_blank" rel="noopener" href="https://naeemnavas.github.io/earth-then-now/#${best[0]},${best[1]},16">See this spot over 10 years →</a></div>`;
+  info.style.display='block';
+});
+
+const pre=$('presets');
+PRESETS.forEach(([name,c,z])=>{const b=document.createElement('button');b.className='chip';b.textContent=name;b.onclick=()=>map.flyTo(c,z,{duration:1.2});pre.appendChild(b)});
+document.querySelectorAll('.filters .chip').forEach(b=>b.onclick=()=>{document.querySelectorAll('.filters .chip').forEach(x=>x.classList.remove('on'));b.classList.add('on');filter=b.dataset.f;draw()});
+
+try{const v=JSON.parse(localStorage.getItem('fm-view'));if(v)map.setView(v[0],v[1])}catch(e){}
+fetch('fires.json?'+Math.floor(Date.now()/9e5)).then(r=>r.json()).then(d=>{
+  fires=d.fires;$('loading').remove();
+  $('world').textContent=fmt(fires.length);
+  const u=new Date(d.updated.replace('Z',':00Z'));
+  $('updated').textContent='Last 24 h · updated '+ago(u)+' · NASA VIIRS';
+  draw();
+}).catch(e=>{$('loading').textContent='Could not load fire data: '+e.message});
+</script>
+</body>
+</html>
