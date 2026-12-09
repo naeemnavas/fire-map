@@ -120,6 +120,14 @@ function draw(){
   $('newest').textContent=newest?ago(tdate(newest[3])):'—';
   localStorage.setItem('fm-view',JSON.stringify([map.getCenter(),z]));
 }
+function links(f,d){
+  const [la,lo]=f,day=d.toISOString().slice(0,10),a='style="color:var(--amber)" target="_blank" rel="noopener"';
+  const wv=`https://worldview.earthdata.nasa.gov/?v=${lo-.6},${la-.4},${lo+.6},${la+.4}&l=VIIRS_NOAA20_CorrectedReflectance_TrueColor,VIIRS_NOAA20_Thermal_Anomalies_375m_All,Coastlines_15m&t=${day}`;
+  const cb=`https://browser.dataspace.copernicus.eu/?zoom=14&lat=${la}&lng=${lo}&datasetId=S2_L2A_CDAS`;
+  return `<a ${a} href="${wv}">See that day's satellite image (smoke) →</a><br>
+    <a ${a} href="${cb}">See it up close, 10 m Sentinel-2 →</a><br>
+    <a ${a} href="https://naeemnavas.github.io/earth-then-now/#${la},${lo},16">See this spot over 10 years →</a>`;
+}
 map.on('click',e=>{
   const pt=map.latLngToContainerPoint(e.latlng);let best=null,bd=14*14;
   const W=360*Math.round(e.latlng.lng/360);
@@ -132,7 +140,7 @@ map.on('click',e=>{
   $('infoBody').innerHTML=`<h3>🔥 ${size.split(' —')[0]}</h3><div class="m">${size.includes('—')?size.split('— ')[1]+'<br>':''}
     Power: <b>${best[2]} MW</b><br>Seen: <b>${d.toLocaleString([], {dateStyle:'medium',timeStyle:'short'})}</b> (${ago(d)})<br>
     ${best[4]?'Night-time pass':'Daytime pass'}<br>Location: <b>${best[0].toFixed(3)}, ${best[1].toFixed(3)}</b><br>
-    <a style="color:var(--amber)" target="_blank" rel="noopener" href="https://naeemnavas.github.io/earth-then-now/#${best[0]},${best[1]},16">See this spot over 10 years →</a></div>`;
+    ${links(best,d)}</div>`;
   info.style.display='block';
 });
 
